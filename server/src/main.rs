@@ -72,7 +72,7 @@ async fn index() -> &'static str {
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-    let db = Connection::open("paste.db").expect("Failed to open database");
+    let db = Connection::open("pastes.db").expect("Failed to open database");
     db.execute(
         "CREATE TABLE IF NOT EXISTS pastes (token TEXT PRIMARY KEY, content TEXT)",
         params![],
