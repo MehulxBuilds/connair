@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rusqlite = "0.40.1"
+rusqlite = { version = "0.25", features = ["bundled"]}
 actix-web = "4"
 rand = "=0.10.2"
 actix-files = "0.6.10"
