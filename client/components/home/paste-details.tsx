@@ -1,14 +1,7 @@
-"use client";
-
-import { PasteStore } from '@/store/paste';
-
-const PasteDetailsComponent = ({ pasteId }: { pasteId: string }) => {
-    const content = PasteStore().getPasteContent({ token: pasteId })
-
-    console.log(content);
+const PasteDetailsComponent = ({ content  = "" }: { content: string }) => {
     return (
-        <div>PasteDetailsComponent</div>
+        <div className="min-h-svh w-full bg-black text-white font-mono p-4">{content}</div>
     )
-}
+};
 
 export default PasteDetailsComponent;

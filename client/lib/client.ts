@@ -2,7 +2,7 @@ import { AllPasteResponse, CreatePaste, GetAndDelPasteContent, PasteResponse } f
 import apiClient from "./axios";
 
 export const createPasteAPI = (payload: CreatePaste) =>
-    apiClient.post<PasteResponse>('/submit', payload.content).then((r) => r.data);
+    apiClient.post<PasteResponse>('/submit', payload).then((r) => r.data);
 
 export const getPasteContentAPI = (payload: GetAndDelPasteContent) =>
     apiClient.get<PasteResponse>(`/paste/${payload.token}`).then((r) => r.data);

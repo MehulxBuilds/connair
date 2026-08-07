@@ -1,4 +1,5 @@
 import PasteDetailsComponent from "@/components/home/paste-details";
+import { getPasteContentAPI } from "@/lib/client";
 
 interface PageDetailsProps {
   params: Promise<{
@@ -8,12 +9,13 @@ interface PageDetailsProps {
 
 const PageDetails = async({ params }: PageDetailsProps) => {
   const { pasteId } = await params;
+  const { content } = await getPasteContentAPI({ token:pasteId });
 
-  if(!pasteId) {
+  if(!content) {
     return <pre>loading...</pre>
   }
 
-  return <PasteDetailsComponent pasteId={pasteId} />
+  return <PasteDetailsComponent content={content?.content!} />
 }
 
 export default PageDetails;

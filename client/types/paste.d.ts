@@ -1,6 +1,6 @@
 export interface PasteResponse {
     message: string
-    content?: string
+    content?: { content: string }
     token?: string
 }
 

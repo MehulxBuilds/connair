@@ -1,5 +1,5 @@
 use actix_cors::Cors;
-use actix_web::http::header::LOCATION;
+use actix_web::http::header::{LOCATION, CONTENT_TYPE};
 use actix_web::{App, HttpResponse, HttpServer, Responder, web};
 use rand::distr::Alphanumeric;
 use rand::{RngExt, rng};
@@ -35,12 +35,14 @@ struct PasteAllResponse {
     data: Vec<PasteItem>,
 }
 
-async fn submit(content: web::Form<FormData>, data: web::Data<AppState>) -> impl Responder {
+async fn submit(content: web::Json<FormData>, data: web::Data<AppState>) -> impl Responder {
     let token: String = rng()
         .sample_iter(&Alphanumeric)
         .take(10)
         .map(char::from)
         .collect();
+
+    let content = content.into_inner();
 
     let conn = data.db.lock().unwrap();
     conn.execute(
@@ -109,7 +111,7 @@ async fn delete_paste(token: web::Path<String>, data: web::Data<AppState>) -> im
             "DELETE FROM pastes WHERE token = ?",
             params![token.to_string()],
         )
-        .unwrap_or(0); 
+        .unwrap_or(0);
 
     let message = if rows_affected > 0 {
         "Paste deleted successfully".to_string()
@@ -145,7 +147,7 @@ async fn main() -> std::io::Result<()> {
         let cors = Cors::default()
             .allowed_origin("http://localhost:3000")
             .allowed_methods(vec!["GET", "POST", "DELETE"])
-            .allowed_headers(vec![LOCATION])
+            .allowed_headers(vec![LOCATION, CONTENT_TYPE])
             .max_age(3600);
 
         App::new()

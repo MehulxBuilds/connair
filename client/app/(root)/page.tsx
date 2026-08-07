@@ -1,761 +1,213 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
-import { PasteStore } from "@/store/paste";
-import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
-import { Separator } from "@/components/ui/separator";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Flame,
-  Copy,
+  ArrowUpRight,
   Check,
-  Download,
+  Code2,
+  Copy,
   Plus,
-  Clock3,
-  ArrowLeft,
-  Share2,
-  Eye,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 
-type AlloyValue =
-  | "javascript"
-  | "python"
-  | "typescript"
-  | "css"
-  | "bash"
-  | "json"
-  | "plaintext";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { PasteStore } from "@/store/paste";
 
-interface Alloy {
-  value: AlloyValue;
-  label: string;
-  ext: string;
-}
-
-const ALLOYS: Alloy[] = [
-  { value: "javascript", label: "JavaScript", ext: "js" },
-  { value: "python", label: "Python", ext: "py" },
-  { value: "typescript", label: "TypeScript", ext: "ts" },
-  { value: "css", label: "CSS", ext: "css" },
-  { value: "bash", label: "Bash", ext: "sh" },
-  { value: "json", label: "JSON", ext: "json" },
-  { value: "plaintext", label: "Plain text", ext: "txt" },
-];
-
-type CoolingValue = "never" | "10m" | "1h" | "1d";
-
-interface CoolingOption {
-  value: CoolingValue;
-  label: string;
-  /** demo playback speed in ms — not the real-world duration */
-  demoMs: number;
-}
-
-const COOLING_OPTIONS: CoolingOption[] = [
-  { value: "never", label: "Never cools", demoMs: 0 },
-  { value: "10m", label: "10 minutes", demoMs: 9000 },
-  { value: "1h", label: "1 hour", demoMs: 13000 },
-  { value: "1d", label: "1 day", demoMs: 18000 },
-];
-
-interface Cast {
-  id: string;
-  title: string;
-  language: AlloyValue;
-  code: string;
-  cooling: CoolingValue;
-  createdAt: number;
-  views: number;
-}
-
-type TokenType = "plain" | "keyword" | "string" | "number" | "comment";
-
-interface Token {
-  text: string;
-  type: TokenType;
-}
-
-type ViewMode = "compose" | "cast";
-type ViewerTab = "highlighted" | "raw";
-
-const KEYWORDS =
-  "function|const|let|var|return|if|else|elif|for|foreach|while|import|export|default|from|class|extends|new|def|try|except|catch|finally|with|as|None|True|False|null|undefined|true|false|self|pass|await|async|yield|switch|case|break|continue|public|private|static|void|struct|interface|type|print|echo";
-
-function tokenizeLine(line: string): Token[] {
-  const re = new RegExp(
-    `(//.*|#.*)|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*')|(\\b\\d+\\.?\\d*\\b)|(\\b(?:${KEYWORDS})\\b)`,
-    "g"
-  );
-  const tokens: Token[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(line)) !== null) {
-    if (match.index > lastIndex) {
-      tokens.push({ text: line.slice(lastIndex, match.index), type: "plain" });
-    }
-    if (match[1] !== undefined) tokens.push({ text: match[1], type: "comment" });
-    else if (match[2] !== undefined) tokens.push({ text: match[2], type: "string" });
-    else if (match[3] !== undefined) tokens.push({ text: match[3], type: "number" });
-    else if (match[4] !== undefined) tokens.push({ text: match[4], type: "keyword" });
-    lastIndex = re.lastIndex;
-  }
-  if (lastIndex < line.length) {
-    tokens.push({ text: line.slice(lastIndex), type: "plain" });
-  }
-  return tokens.length ? tokens : [{ text: " ", type: "plain" }];
-}
-
-const TOKEN_CLASS: Record<TokenType, string> = {
-  plain: "text-[#F3E9DA]",
-  keyword: "text-[#E28743] font-semibold",
-  string: "text-[#F2C572]",
-  number: "text-[#EA9A3E]",
-  comment: "text-[#8A7B67] italic",
-};
-
-function genId(): string {
-  return Math.random().toString(16).slice(2, 6) + Math.random().toString(16).slice(2, 6);
-}
-
-function timeAgo(ts: number): string {
-  const s = Math.floor((Date.now() - ts) / 1000);
-  if (s < 60) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-}
-
-function IngotMark({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 22" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id="ingotGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#F2C572" />
-          <stop offset="55%" stopColor="#E28743" />
-          <stop offset="100%" stopColor="#B24A16" />
-        </linearGradient>
-      </defs>
-      <path d="M5 4 L27 4 L30 18 L2 18 Z" fill="url(#ingotGrad)" />
-      <path d="M5 4 L27 4 L28 8 L4 8 Z" fill="#FBE2AE" opacity="0.55" />
-    </svg>
-  );
-}
-
-export default function IngotCast() {
-  const [casts, setCasts] = useState<Cast[]>([]);
+export default function HomePage() {
+  const pastes = PasteStore((state) => state.allPaste);
   const getAllPaste = PasteStore((state) => state.getAllPaste);
   const createPaste = PasteStore((state) => state.createPaste);
   const deletePaste = PasteStore((state) => state.deletePaste);
-  const [view, setView] = useState<ViewMode>("compose");
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [pouring, setPouring] = useState(false);
 
-  const [title, setTitle] = useState("");
-  const [code, setCode] = useState("");
-  const [language, setLanguage] = useState<AlloyValue>("javascript");
-  const [cooling, setCooling] = useState<CoolingValue>("never");
+  const [content, setContent] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [deletingToken, setDeletingToken] = useState<string | null>(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
-
-  const loadPastes = React.useCallback(async () => {
+  const refreshPastes = useCallback(async () => {
+    setError(null);
     try {
-      const response = await getAllPaste();
-      setCasts(response.data.map((paste) => ({
-        id: paste.token,
-        title: paste.token,
-        language: "plaintext" as const,
-        code: paste.content,
-        cooling: "never" as const,
-        createdAt: Date.now(),
-        views: 0,
-      })));
+      await getAllPaste();
     } catch {
-      setApiError("Could not load casts. Please try again.");
+      setError("We couldn't load your pastes. Try again.");
+    } finally {
+      setLoading(false);
     }
   }, [getAllPaste]);
 
   useEffect(() => {
-    void loadPastes();
-  }, [loadPastes]);
+    getAllPaste()
+      .catch(() => setError("We couldn't load your pastes. Try again."))
+      .finally(() => setLoading(false));
+  }, [getAllPaste]);
 
-  const activeCast: Cast | null = useMemo(
-    () => casts.find((c) => c.id === activeId) ?? null,
-    [casts, activeId]
-  );
+  async function handleCreate() {
+    const value = content.trim();
+    if (!value) return;
 
-  function resetComposer(): void {
-    setTitle("");
-    setCode("");
-    setCooling("never");
-  }
-
-  async function handlePour(): Promise<void> {
-    if (!code.trim()) return;
-    setPouring(true);
-    setApiError(null);
+    setCreating(true);
+    setError(null);
     try {
-      const response = await createPaste({ content: code });
-      await loadPastes();
-      if (response.token) {
-        setActiveId(response.token);
-        setView("cast");
-      }
-      resetComposer();
+      await createPaste({ content: value });
+      setContent("");
+      await refreshPastes();
     } catch {
-      setApiError("Could not create the cast. Please try again.");
+      setError("We couldn't create this paste. Try again.");
     } finally {
-      setPouring(false);
+      setCreating(false);
     }
   }
-  function openCast(id: string): void {
-    setCasts((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, views: c.views + 1 } : c))
-    );
-    setActiveId(id);
-    setView("cast");
-    setCopiedCode(false);
-    setCopiedLink(false);
-  }
 
-  async function deleteCast(id: string): Promise<void> {
-    setApiError(null);
+  async function handleDelete(token: string) {
+    setDeletingToken(token);
+    setError(null);
     try {
-      await deletePaste({ token: id });
-      setCasts((prev) => prev.filter((cast) => cast.id !== id));
-      if (activeId === id) {
-        setView("compose");
-        setActiveId(null);
-      }
+      await deletePaste({ token });
+      await refreshPastes();
     } catch {
-      setApiError("Could not delete the cast. Please try again.");
+      setError("We couldn't delete this paste. Try again.");
+    } finally {
+      setDeletingToken(null);
     }
   }
-  function copyCode(): void {
-    if (!activeCast) return;
-    navigator.clipboard?.writeText(activeCast.code).catch(() => { });
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 1600);
+
+  async function handleCopy(token: string, value: string) {
+    await navigator.clipboard.writeText(value);
+    setCopiedToken(token);
+    window.setTimeout(() => setCopiedToken(null), 1600);
   }
-
-  function copyLink(): void {
-    if (!activeCast) return;
-    navigator.clipboard
-      ?.writeText(`ingot.cast/${activeCast.id}`)
-      .catch(() => { });
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1600);
-  }
-
-  function downloadCast(): void {
-    if (!activeCast) return;
-    const ext = ALLOYS.find((a) => a.value === activeCast.language)?.ext || "txt";
-    const blob = new Blob([activeCast.code], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${activeCast.title}.${ext}`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  const alreadyBurnt: boolean =
-    !!activeCast && activeCast.views > 1;
-
-  // shadcn/ui primitives (Select, Switch, Tabs, etc.) read CSS variables
-  // that only switch to their dark values inside a `.dark` ancestor — and
-  // Radix portals (dropdowns, popovers) mount at the document root, outside
-  // this component's own tree. Forcing `dark` on <html> is what actually
-  // makes every portaled surface dark, not just the parts inside our div.
-  useEffect(() => {
-    document.documentElement.classList.add("dark");
-    return () => document.documentElement.classList.remove("dark");
-  }, []);
 
   return (
-    <div className="dark min-h-screen w-full bg-[#15120D] text-[#F3E9DA] font-[Inter]">
-      <style>{`
-        :root.dark, .dark {
-          --background: 20 15% 6%;
-          --foreground: 36 45% 92%;
-          --card: 24 18% 8%;
-          --card-foreground: 36 45% 92%;
-          --popover: 24 18% 9%;
-          --popover-foreground: 36 45% 92%;
-          --primary: 24 65% 52%;
-          --primary-foreground: 24 18% 8%;
-          --secondary: 24 20% 14%;
-          --secondary-foreground: 36 45% 92%;
-          --muted: 24 20% 14%;
-          --muted-foreground: 30 15% 55%;
-          --accent: 24 20% 16%;
-          --accent-foreground: 36 45% 92%;
-          --border: 28 20% 20%;
-          --input: 28 20% 20%;
-          --ring: 24 65% 52%;
-        }
-        @import url('https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
-        .font-display { font-family: 'Big Shoulders Display', sans-serif; letter-spacing: 0.02em; }
-        .font-mono-ingot { font-family: 'JetBrains Mono', monospace; }
-        @keyframes emberDrift {
-          0%, 100% { transform: translate(0, 0) scale(1); }
-          50% { transform: translate(24px, -18px) scale(1.05); }
-        }
-        @keyframes pourGlow {
-          0%, 100% { box-shadow: 0 0 18px 0 rgba(226,135,67,0.35); }
-          50% { box-shadow: 0 0 34px 6px rgba(242,197,114,0.5); }
-        }
-        .ember-bg {
-          position: absolute; inset: 0; overflow: hidden; pointer-events: none;
-        }
-        .ember-blob {
-          position: absolute; width: 480px; height: 480px; border-radius: 9999px;
-          background: radial-gradient(circle, rgba(226,135,67,0.16) 0%, rgba(226,135,67,0) 70%);
-          animation: emberDrift 9s ease-in-out infinite;
-        }
-        .cooling-track { background: #241E16; }
-        .cooling-fill { background: linear-gradient(90deg, #E28743, #F2C572); transition: width 0.3s linear; }
-        ::selection { background: #E28743; color: #15120D; }
-      `}</style>
-
-      {/* ambient ember glow */}
-      <div className="ember-bg">
-        <div className="ember-blob" style={{ top: "-160px", left: "-120px" }} />
-        <div
-          className="ember-blob"
-          style={{ bottom: "-200px", right: "-160px", animationDelay: "3s" }}
-        />
-      </div>
-
-      <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-8">
-        {/* header */}
-        <header className="flex items-center justify-between mb-10">
-          <div className="flex items-center gap-3">
-            <IngotMark className="w-9 h-6" />
-            <div>
-              <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide leading-none">
-                INGOT
-              </h1>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-[#8A7B67] mt-1">
-                Pour your code. Let it cool. Share the bar.
-              </p>
-            </div>
+    <main className="min-h-svh bg-black font-mono text-[#EDEDED] flex items-center justify-center w-full">
+      <div className="w-[1240px] px-6 py-12 sm:py-16">
+        <section className="mb-10 max-w-2xl">
+          <div className="mb-3 flex items-center gap-2 text-sm text-[#A1A1A1]">
+            <span className="size-2.5 rounded-full bg-[#8F8F8F]" />
+            Ready to share with connair!
           </div>
-          <Button
-            onClick={() => {
-              setView("compose");
-              setActiveId(null);
-            }}
-            className="bg-[#1E1912] border border-[#3A3025] text-[#F3E9DA] hover:bg-[#2A2318] hover:border-[#E28743]/50 hidden sm:inline-flex"
-            variant="outline"
-          >
-            <Plus className="w-4 h-4 mr-1.5" /> New cast
-          </Button>
-        </header>
+          <h1 className="text-[40px] font-semibold leading-[1.05] tracking-[-1.9px] sm:text-5xl">
+            Share text seamlessly.
+          </h1>
+          <p className="mt-4 max-w-xl text-base leading-7 text-[#A1A1A1]">
+            Create a paste, copy its link, and manage everything from one focused workspace.
+          </p>
+        </section>
 
-        {apiError && (
-          <div role="alert" className="mb-4 rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-200">{apiError}</div>
+        {error && (
+          <div role="alert" className="mb-6 flex items-center gap-3 rounded-lg bg-[#0A0A0A] px-4 py-3 text-sm shadow-[0_0_0_1px_rgba(255,255,255,0.16)]">
+            <span className="size-2.5 shrink-0 rounded-full bg-[#8F8F8F]" />
+            <span className="flex-1">{error}</span>
+            <button type="button" onClick={() => setError(null)} className="focus-ring rounded text-[#A1A1A1] hover:text-white">Dismiss</button>
+          </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6">
-          {/* main panel */}
-          <div>
-            {view === "compose" && (
-              <ComposePanel
-                title={title}
-                setTitle={setTitle}
-                code={code}
-                setCode={setCode}
-                language={language}
-                setLanguage={setLanguage}
-                cooling={cooling}
-                setCooling={setCooling}
-                onPour={handlePour}
-                pouring={pouring}
-              />
-            )}
-
-            {view === "cast" && activeCast && (
-              <CastViewer
-                cast={activeCast}
-                alreadyBurnt={alreadyBurnt}
-                onBack={() => setView("compose")}
-                onCopyCode={copyCode}
-                onCopyLink={copyLink}
-                onDownload={downloadCast}
-                copiedCode={copiedCode}
-                copiedLink={copiedLink}
-              />
-            )}
-          </div>
-
-          {/* sidebar: recent casts */}
-          <aside>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-display text-xl font-bold tracking-wide">
-                Recent casts
-              </h2>
-              <Badge className="bg-[#241E16] text-[#C79A6B] border border-[#3A3025] font-mono-ingot">
-                {casts.length}
-              </Badge>
-            </div>
-            <div className="space-y-2.5">
-              {casts.length === 0 && (
-                <div className="text-sm text-[#8A7B67] border border-dashed border-[#3A3025] rounded-lg p-6 text-center">
-                  Nothing on the rack yet. Pour your first cast.
-                </div>
-              )}
-              {casts.map((c) => (
-                <CastCard
-                  key={c.id}
-                  cast={c}
-                  active={c.id === activeId && view === "cast"}
-                  onOpen={() => openCast(c.id)}
-                  onDelete={() => deleteCast(c.id)}
-                />
-              ))}
-            </div>
-          </aside>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface ComposePanelProps {
-  title: string;
-  setTitle: (value: string) => void;
-  code: string;
-  setCode: (value: string) => void;
-  language: AlloyValue;
-  setLanguage: (value: AlloyValue) => void;
-  cooling: CoolingValue;
-  setCooling: (value: CoolingValue) => void;
-  onPour: () => void;
-  pouring: boolean;
-}
-
-function ComposePanel({
-  title,
-  setTitle,
-  code,
-  setCode,
-  language,
-  setLanguage,
-  cooling,
-  setCooling,
-  onPour,
-  pouring,
-}: ComposePanelProps) {
-  const lineCount = Math.max(code.split("\n").length, 12);
-
-  return (
-    <div className="bg-[#1B160F] border border-[#3A3025] rounded-xl overflow-hidden">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-4 border-b border-[#3A3025] bg-[#1E1912]">
-        <Input
-          value={title}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)}
-          placeholder="Name this cast…"
-          className="bg-transparent border-none text-lg font-mono-ingot placeholder:text-[#5E5140] focus-visible:ring-0 focus-visible:ring-offset-0 px-0"
-        />
-        <Select value={language} onValueChange={(v: string) => setLanguage(v as AlloyValue)}>
-          <SelectTrigger className="w-full sm:w-44 bg-[#15120D] border-[#3A3025] text-[#F3E9DA]">
-            <SelectValue placeholder="Alloy" />
-          </SelectTrigger>
-          <SelectContent className="bg-[#1E1912] border-[#3A3025] text-[#F3E9DA]">
-            {ALLOYS.map((a) => (
-              <SelectItem key={a.value} value={a.value} className="font-mono-ingot">
-                {a.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="flex font-mono-ingot text-[13px] leading-6">
-        <div className="select-none text-right pr-3 pl-4 py-4 text-[#4A4030] bg-[#191410] border-r border-[#3A3025] min-w-[3rem]">
-          {Array.from({ length: lineCount }).map((_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
-        </div>
-        <Textarea
-          value={code}
-          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setCode(e.target.value)}
-          placeholder="Paste or write your code here…"
-          rows={lineCount}
-          className="flex-1 bg-transparent border-none rounded-none resize-none focus-visible:ring-0 focus-visible:ring-offset-0 py-4 px-3 text-[#F3E9DA] placeholder:text-[#5E5140] font-mono-ingot leading-6 min-h-[280px]"
-        />
-      </div>
-
-      <Separator className="bg-[#3A3025]" />
-
-      <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 bg-[#1E1912]">
-        <div className="flex items-center gap-2">
-          <Clock3 className="w-4 h-4 text-[#8A7B67]" />
-          <Select value={cooling} onValueChange={(v: string) => setCooling(v as CoolingValue)}>
-            <SelectTrigger className="w-40 bg-[#15120D] border-[#3A3025] text-[#F3E9DA]">
-              <SelectValue placeholder="Cooling time" />
-            </SelectTrigger>
-            <SelectContent className="bg-[#1E1912] border-[#3A3025] text-[#F3E9DA]">
-              {COOLING_OPTIONS.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="flex-1" />
-
-        <Button
-          onClick={onPour}
-          disabled={!code.trim() || pouring}
-          style={{ animation: !pouring && code.trim() ? "pourGlow 2.4s ease-in-out infinite" : "none" }}
-          className="bg-gradient-to-r from-[#C4571A] to-[#E28743] hover:from-[#D5631F] hover:to-[#F2974E] text-[#15120D] font-semibold disabled:opacity-40 disabled:animate-none"
-        >
-          <Flame className="w-4 h-4 mr-1.5" />
-          {pouring ? "Pouring…" : "Pour cast"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-interface CastViewerProps {
-  cast: Cast;
-  alreadyBurnt: boolean;
-  onBack: () => void;
-  onCopyCode: () => void;
-  onCopyLink: () => void;
-  onDownload: () => void;
-  copiedCode: boolean;
-  copiedLink: boolean;
-}
-
-function CastViewer({
-  cast,
-  alreadyBurnt,
-  onBack,
-  onCopyCode,
-  onCopyLink,
-  onDownload,
-  copiedCode,
-  copiedLink,
-}: CastViewerProps) {
-  const [tab, setTab] = useState<ViewerTab>("highlighted");
-  const opt: CoolingOption =
-    COOLING_OPTIONS.find((o) => o.value === cast.cooling) ?? COOLING_OPTIONS[0];
-  const [pct, setPct] = useState(100);
-  const startRef = useRef<number>(Date.now());
-
-  useEffect(() => {
-    setPct(100);
-    startRef.current = Date.now();
-    if (opt.value === "never" || opt.demoMs === 0) return;
-    const id = window.setInterval(() => {
-      const elapsed = Date.now() - startRef.current;
-      const remaining = Math.max(0, 100 - (elapsed / opt.demoMs) * 100);
-      setPct(remaining);
-      if (remaining <= 0) window.clearInterval(id);
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [cast.id, opt.value, opt.demoMs]);
-
-  const alloy = ALLOYS.find((a) => a.value === cast.language);
-  const lines = cast.code.split("\n");
-
-  return (
-    <div className="bg-[#1B160F] border border-[#3A3025] rounded-xl overflow-hidden">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-4 border-b border-[#3A3025] bg-[#1E1912]">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 text-sm text-[#8A7B67] hover:text-[#F2C572] transition-colors shrink-0"
-        >
-          <ArrowLeft className="w-4 h-4" /> Back
-        </button>
-        <Separator orientation="vertical" className="h-5 bg-[#3A3025] hidden sm:block" />
-        <span className="font-mono-ingot text-lg truncate">{cast.title}</span>
-        <Badge className="bg-[#241E16] border border-[#3A3025] text-[#C79A6B] font-mono-ingot">
-          {alloy?.label || cast.language}
-        </Badge>
-        <div className="flex-1" />
-        <div className="flex items-center gap-1.5 text-xs text-[#8A7B67]">
-          <Eye className="w-3.5 h-3.5" /> {cast.views}
-        </div>
-      </div>
-
-      {alreadyBurnt ? (
-        <div className="p-14 text-center">
-          <Flame className="w-8 h-8 mx-auto mb-3 text-[#5E5140]" />
-          <p className="font-display text-xl font-bold text-[#C79A6B]">
-            This cast already cooled.
-          </p>
-          <p className="text-sm text-[#8A7B67] mt-1">
-            It burns after one read, and its one read is spent.
-          </p>
-        </div>
-      ) : (
-        <>
-          {opt.value !== "never" && (
-            <div className="px-4 pt-3 pb-1 bg-[#1E1912] border-b border-[#3A3025]">
-              <div className="flex items-center justify-between text-[11px] text-[#8A7B67] mb-1.5">
-                <span>Cooling · {opt.label}</span>
-                <span className="text-[#5E5140]">(sped up for demo)</span>
+        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
+          <section className="overflow-hidden rounded-xl bg-[#0A0A0A] shadow-[0_0_0_1px_rgba(255,255,255,0.14)]">
+            <div className="flex items-center justify-between px-5 py-4 shadow-[0_1px_0_0_rgba(255,255,255,0.12)]">
+              <div>
+                <h2 className="text-sm font-medium tracking-[-0.28px]">New paste</h2>
+                <p className="mt-0.5 text-xs leading-4 text-[#8F8F8F]">Plain text and code supported</p>
               </div>
-              <div className="h-1.5 rounded-full cooling-track overflow-hidden">
-                <div className="h-full cooling-fill rounded-full" style={{ width: `${pct}%` }} />
+              <span className="font-mono text-xs text-[#8F8F8F]">{content.trim().length.toLocaleString()} chars</span>
+            </div>
+
+            <div className="relative">
+              <Textarea
+                value={content}
+                onChange={(event) => setContent(event.target.value)}
+                onKeyDown={(event) => {
+                  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") void handleCreate();
+                }}
+                placeholder="Paste your code or text here..."
+                aria-label="Paste content"
+                className="min-h-[360px] resize-y rounded-none border-0 bg-transparent px-5 py-5 font-mono text-[13px] font-medium leading-5 text-[#EDEDED] shadow-none placeholder:text-[#8F8F8F] focus-visible:ring-0"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 px-5 py-4 shadow-[0_-1px_0_0_rgba(255,255,255,0.12)]">
+              <p className="hidden text-xs text-[#8F8F8F] sm:block">
+                <kbd className="rounded bg-[#1A1A1A] px-1.5 py-0.5 font-mono text-[11px] text-[#4D4D4D]">Ctrl + Enter</kbd> to create
+              </p>
+              <Button
+                type="button"
+                onClick={() => void handleCreate()}
+                disabled={!content.trim() || creating}
+                className="focus-ring ml-auto h-10 rounded-md bg-white px-4 text-sm font-medium text-black hover:bg-[#EDEDED] disabled:bg-[#262626] disabled:text-[#737373]"
+              >
+                {creating ? <RefreshCw className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                {creating ? "Creating..." : "Create paste"}
+              </Button>
+            </div>
+          </section>
+
+          <section aria-labelledby="pastes-title">
+            <div className="mb-4 flex h-8 items-center justify-between">
+              <div className="flex items-center gap-2">
+                <h2 id="pastes-title" className="text-sm font-medium tracking-[-0.28px]">All pastes</h2>
+                <span className="rounded-full bg-[#1A1A1A] px-2 py-0.5 text-xs text-[#A1A1A1]">{pastes.length}</span>
               </div>
+              <span className="text-xs text-[#8F8F8F]">Newest first</span>
             </div>
-          )}
 
-          <div className="flex items-center justify-between px-4 py-2 bg-[#1E1912] border-b border-[#3A3025]">
-            <Tabs value={tab} onValueChange={(v: string) => setTab(v as ViewerTab)}>
-              <TabsList className="bg-[#15120D] border border-[#3A3025]">
-                <TabsTrigger
-                  value="highlighted"
-                  className="data-[state=active]:bg-[#2A2318] data-[state=active]:text-[#F2C572] text-[#8A7B67]"
-                >
-                  Highlighted
-                </TabsTrigger>
-                <TabsTrigger
-                  value="raw"
-                  className="data-[state=active]:bg-[#2A2318] data-[state=active]:text-[#F2C572] text-[#8A7B67]"
-                >
-                  Raw
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={onCopyCode}
-                className="text-[#C79A6B] hover:text-[#F2C572] hover:bg-[#2A2318]"
-              >
-                {copiedCode ? (
-                  <Check className="w-4 h-4 mr-1.5 text-[#F2C572]" />
-                ) : (
-                  <Copy className="w-4 h-4 mr-1.5" />
-                )}
-                {copiedCode ? "Copied" : "Copy"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={onCopyLink}
-                className="text-[#C79A6B] hover:text-[#F2C572] hover:bg-[#2A2318]"
-              >
-                {copiedLink ? (
-                  <Check className="w-4 h-4 mr-1.5 text-[#F2C572]" />
-                ) : (
-                  <Share2 className="w-4 h-4 mr-1.5" />
-                )}
-                {copiedLink ? "Link copied" : "Share"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={onDownload}
-                className="text-[#C79A6B] hover:text-[#F2C572] hover:bg-[#2A2318]"
-              >
-                <Download className="w-4 h-4 mr-1.5" /> Download
-              </Button>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            {tab === "highlighted" ? (
-              <div className="flex font-mono-ingot text-[13px] leading-6">
-                <div className="select-none text-right pr-3 pl-4 py-4 text-[#4A4030] bg-[#191410] border-r border-[#3A3025] min-w-[3rem]">
-                  {lines.map((_, i) => (
-                    <div key={i}>{i + 1}</div>
-                  ))}
-                </div>
-                <pre className="flex-1 py-4 px-3 m-0 whitespace-pre">
-                  {lines.map((line, i) => (
-                    <div key={i}>
-                      {tokenizeLine(line).map((tok, j) => (
-                        <span key={j} className={TOKEN_CLASS[tok.type]}>
-                          {tok.text}
-                        </span>
-                      ))}
-                    </div>
-                  ))}
-                </pre>
+            {loading && pastes.length === 0 ? (
+              <div className="rounded-xl bg-[#0A0A0A] p-8 text-center shadow-[0_0_0_1px_rgba(255,255,255,0.14)]">
+                <RefreshCw className="mx-auto size-5 animate-spin text-[#8F8F8F]" />
+                <p className="mt-3 text-sm text-[#A1A1A1]">Loading pastes...</p>
+              </div>
+            ) : pastes.length === 0 ? (
+              <div className="rounded-xl bg-[#0A0A0A] p-8 text-center shadow-[0_0_0_1px_rgba(255,255,255,0.14)]">
+                <span className="mx-auto flex size-10 items-center justify-center rounded-full bg-[#1A1A1A]">
+                  <Code2 className="size-4 text-[#A1A1A1]" />
+                </span>
+                <h3 className="mt-4 text-sm font-medium">No pastes yet</h3>
+                <p className="mt-1 text-xs leading-5 text-[#8F8F8F]">Your newly created pastes will appear here.</p>
               </div>
             ) : (
-              <pre className="font-mono-ingot text-[13px] leading-6 text-[#F3E9DA] p-4 whitespace-pre-wrap">
-                {cast.code}
-              </pre>
+              <div className="space-y-3">
+                {pastes.map((paste) => (
+                  <article key={paste.token} className="group rounded-xl bg-[#0A0A0A] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.14)] hover:shadow-[0_0_0_1px_rgba(255,255,255,0.28)]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="w-full flex justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="size-2.5 shrink-0 rounded-full bg-[#8F8F8F]" />
+                          <code className="truncate font-mono text-[13px] font-medium">{paste.token}</code>
+                        </div>
+                        <Link href={`/paste/${paste.token}`} aria-label={`Open paste ${paste.token}`} className="focus-ring rounded-md p-1.5 text-[#8F8F8F] hover:bg-[#1A1A1A] hover:text-white">
+                          <ArrowUpRight className="size-4" />
+                        </Link>
+                      </div>
+                    </div>
+                    <p className="mt-2 mr-1 line-clamp-1 whitespace-pre-wrap break-all font-mono text-xs leading-5 text-[#A1A1A1] bg-neutral-800 px-2">Content: {paste.content}</p>
+                    <div className="mt-3 flex items-center gap-2">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopy(paste.token, paste.content)} className="focus-ring h-8 rounded-md px-2.5 text-xs font-normal text-[#A1A1A1] hover:bg-[#1A1A1A] hover:text-white">
+                        {copiedToken === paste.token ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                        {copiedToken === paste.token ? "Copied" : "Copy"}
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => void handleDelete(paste.token)} disabled={deletingToken === paste.token} className="focus-ring ml-auto h-8 rounded-md px-2.5 text-xs font-normal text-[#A1A1A1] hover:bg-[#1A1A1A] hover:text-white">
+                        {deletingToken === paste.token ? <RefreshCw className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                        Delete
+                      </Button>
+                    </div>
+                  </article>
+                ))}
+              </div>
             )}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-interface CastCardProps {
-  cast: Cast;
-  active: boolean;
-  onOpen: () => void;
-  onDelete: () => void;
-}
-
-function CastCard({ cast, active, onOpen, onDelete }: CastCardProps) {
-  const alloy = ALLOYS.find((a) => a.value === cast.language);
-  return (
-    <div
-      onClick={onOpen}
-      className={`group relative cursor-pointer rounded-lg border p-3 transition-colors ${active
-          ? "border-[#E28743] bg-[#241A10]"
-          : "border-[#3A3025] bg-[#1B160F] hover:border-[#5E5140] hover:bg-[#1E1912]"
-        }`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-mono-ingot text-sm truncate">{cast.title}</p>
-          <div className="flex items-center gap-2 mt-1 text-[11px] text-[#8A7B67]">
-            <span className="uppercase tracking-wide">{alloy?.label || cast.language}</span>
-            <span>·</span>
-            <span>{timeAgo(cast.createdAt)}</span>
-          </div>
+          </section>
         </div>
-        <button
-          onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          className="opacity-0 group-hover:opacity-100 text-[#8A7B67] hover:text-[#E28743] transition-opacity shrink-0"
-          aria-label="Delete cast"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
       </div>
-      <div className="mt-2 h-1 w-full rounded-full bg-[#241E16] overflow-hidden">
-        <div
-          className="h-full rounded-full bg-gradient-to-r from-[#C4571A] to-[#F2C572]"
-          style={{ width: `${Math.min(100, 20 + cast.views * 6)}%` }}
-        />
-      </div>
-    </div>
+
+      <style jsx global>{`
+        ::selection { background: #fff; color: #000; }
+        .focus-ring:focus-visible {
+          outline: none;
+          box-shadow: 0 0 0 2px #000, 0 0 0 4px #a1a1a1;
+        }
+      `}</style>
+    </main>
   );
 }
