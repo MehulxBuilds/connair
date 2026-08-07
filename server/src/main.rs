@@ -1,3 +1,4 @@
+use actix_cors::Cors;
 use actix_web::http::header::LOCATION;
 use actix_web::{App, HttpResponse, HttpServer, Responder, web};
 use rand::distr::Alphanumeric;
@@ -22,6 +23,18 @@ struct FormData {
     content: String,
 }
 
+#[derive(Serialize)]
+struct PasteItem {
+    content: String,
+    token: String,
+}
+
+#[derive(Serialize)]
+struct PasteAllResponse {
+    message: String,
+    data: Vec<PasteItem>,
+}
+
 async fn submit(content: web::Form<FormData>, data: web::Data<AppState>) -> impl Responder {
     let token: String = rng()
         .sample_iter(&Alphanumeric)
@@ -39,7 +52,7 @@ async fn submit(content: web::Form<FormData>, data: web::Data<AppState>) -> impl
     let response = StatusResponse {
         message: String::from("Fetched Successfully"),
         content: None,
-        token: Some(token.clone())
+        token: Some(token.clone()),
     };
 
     HttpResponse::SeeOther()
@@ -60,7 +73,54 @@ async fn get_paste(token: web::Path<String>, data: web::Data<AppState>) -> impl 
     let response = StatusResponse {
         message: String::from("Fetched Successfully"),
         content: Some(FormData { content }),
-        token: None
+        token: None,
+    };
+
+    HttpResponse::Ok().json(response)
+}
+
+async fn get_all_paste(data: web::Data<AppState>) -> impl Responder {
+    let conn = data.db.lock().unwrap();
+    let mut stmt = conn.prepare("SELECT content, token FROM pastes").unwrap();
+
+    let pastes_list: Vec<PasteItem> = stmt
+        .query_map(params![], |row| {
+            Ok(PasteItem {
+                content: row.get::<_, String>(0)?,
+                token: row.get::<_, String>(1)?,
+            })
+        })
+        .unwrap()
+        .filter_map(|res| res.ok())
+        .collect();
+
+    let response = PasteAllResponse {
+        message: String::from("Fetched Successfully"),
+        data: pastes_list,
+    };
+
+    HttpResponse::Ok().json(response)
+}
+
+async fn delete_paste(token: web::Path<String>, data: web::Data<AppState>) -> impl Responder {
+    let conn = data.db.lock().unwrap();
+    let rows_affected = conn
+        .execute(
+            "DELETE FROM pastes WHERE token = ?",
+            params![token.to_string()],
+        )
+        .unwrap_or(0); 
+
+    let message = if rows_affected > 0 {
+        "Paste deleted successfully".to_string()
+    } else {
+        "Paste not found".to_string()
+    };
+
+    let response = StatusResponse {
+        message: message.to_string(),
+        content: None,
+        token: None,
     };
 
     HttpResponse::Ok().json(response)
@@ -82,11 +142,20 @@ async fn main() -> std::io::Result<()> {
     let app_state = web::Data::new(AppState { db: Mutex::new(db) });
 
     HttpServer::new(move || {
+        let cors = Cors::default()
+            .allowed_origin("http://localhost:3000")
+            .allowed_methods(vec!["GET", "POST", "DELETE"])
+            .allowed_headers(vec![LOCATION])
+            .max_age(3600);
+
         App::new()
+            .wrap(cors)
             .app_data(app_state.clone())
             .route("/", web::get().to(index))
             .route("/submit", web::post().to(submit))
+            .route("/all-pastes", web::get().to(get_all_paste))
             .route("/paste/{token}", web::get().to(get_paste))
+            .route("/paste/{token}", web::delete().to(delete_paste))
     })
     .bind("127.0.0.1:8080")?
     .run()
