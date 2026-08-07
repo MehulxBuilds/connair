@@ -5,6 +5,7 @@ use rand::distr::Alphanumeric;
 use rand::{RngExt, rng};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
+use std::env;
 use std::sync::Mutex;
 
 struct AppState {
@@ -134,6 +135,8 @@ async fn index() -> &'static str {
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
+     dotenvy::dotenv().expect("Failed to load .env file");
+
     let db = Connection::open("pastes.db").expect("Failed to open database");
     db.execute(
         "CREATE TABLE IF NOT EXISTS pastes (token TEXT PRIMARY KEY, content TEXT)",
@@ -141,11 +144,13 @@ async fn main() -> std::io::Result<()> {
     )
     .expect("Failed to create table");
 
+    let client_url = env::var("CLIENT_URL").expect("CLIENT_URL environment variable must be set");
+
     let app_state = web::Data::new(AppState { db: Mutex::new(db) });
 
     HttpServer::new(move || {
         let cors = Cors::default()
-            .allowed_origin("http://localhost:3000")
+            .allowed_origin(&client_url)
             .allowed_methods(vec!["GET", "POST", "DELETE"])
             .allowed_headers(vec![LOCATION, CONTENT_TYPE])
             .max_age(3600);
