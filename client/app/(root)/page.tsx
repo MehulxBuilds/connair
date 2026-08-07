@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { PasteStore } from "@/store/paste";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -155,40 +156,11 @@ function IngotMark({ className = "" }: { className?: string }) {
   );
 }
 
-const seedCasts: Cast[] = [
-  {
-    id: "a1c9",
-    title: "debounce.js",
-    language: "javascript",
-    code:
-      "// tiny debounce helper\nfunction debounce(fn, wait) {\n  let t;\n  return function (...args) {\n    clearTimeout(t);\n    t = setTimeout(() => fn.apply(this, args), wait);\n  };\n}\n\nconst onResize = debounce(() => {\n  console.log(\"resized\", window.innerWidth);\n}, 200);\n\nwindow.addEventListener(\"resize\", onResize);",
-    cooling: "never",
-    createdAt: Date.now() - 1000 * 60 * 42,
-    views: 6,
-  },
-  {
-    id: "7fe2",
-    title: "fib_memo.py",
-    language: "python",
-    code:
-      "from functools import lru_cache\n\n@lru_cache(maxsize=None)\ndef fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\n\nfor i in range(10):\n    print(i, fib(i))",
-    cooling: "1d",
-    createdAt: Date.now() - 1000 * 60 * 60 * 3,
-    views: 21,
-  },
-  {
-    id: "3b0d",
-    title: "prod_db_creds",
-    language: "plaintext",
-    code: "host: 10.4.0.12\nuser: deploy\npass: this-is-a-one-time-view",
-    cooling: "10m",
-    createdAt: Date.now() - 1000 * 60 * 5,
-    views: 0,
-  },
-];
-
 export default function IngotCast() {
-  const [casts, setCasts] = useState<Cast[]>(seedCasts);
+  const [casts, setCasts] = useState<Cast[]>([]);
+  const getAllPaste = PasteStore((state) => state.getAllPaste);
+  const createPaste = PasteStore((state) => state.createPaste);
+  const deletePaste = PasteStore((state) => state.deletePaste);
   const [view, setView] = useState<ViewMode>("compose");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pouring, setPouring] = useState(false);
@@ -200,6 +172,28 @@ export default function IngotCast() {
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  const loadPastes = React.useCallback(async () => {
+    try {
+      const response = await getAllPaste();
+      setCasts(response.data.map((paste) => ({
+        id: paste.token,
+        title: paste.token,
+        language: "plaintext" as const,
+        code: paste.content,
+        cooling: "never" as const,
+        createdAt: Date.now(),
+        views: 0,
+      })));
+    } catch {
+      setApiError("Could not load casts. Please try again.");
+    }
+  }, [getAllPaste]);
+
+  useEffect(() => {
+    void loadPastes();
+  }, [loadPastes]);
 
   const activeCast: Cast | null = useMemo(
     () => casts.find((c) => c.id === activeId) ?? null,
@@ -212,27 +206,24 @@ export default function IngotCast() {
     setCooling("never");
   }
 
-  function handlePour(): void {
+  async function handlePour(): Promise<void> {
     if (!code.trim()) return;
     setPouring(true);
-    setTimeout(() => {
-      const cast: Cast = {
-        id: genId(),
-        title: title.trim() || "untitled",
-        code,
-        language,
-        cooling,
-        createdAt: Date.now(),
-        views: 0,
-      };
-      setCasts((prev) => [cast, ...prev]);
-      setActiveId(cast.id);
-      setView("cast");
-      setPouring(false);
+    setApiError(null);
+    try {
+      const response = await createPaste({ content: code });
+      await loadPastes();
+      if (response.token) {
+        setActiveId(response.token);
+        setView("cast");
+      }
       resetComposer();
-    }, 420);
+    } catch {
+      setApiError("Could not create the cast. Please try again.");
+    } finally {
+      setPouring(false);
+    }
   }
-
   function openCast(id: string): void {
     setCasts((prev) =>
       prev.map((c) => (c.id === id ? { ...c, views: c.views + 1 } : c))
@@ -243,14 +234,19 @@ export default function IngotCast() {
     setCopiedLink(false);
   }
 
-  function deleteCast(id: string): void {
-    setCasts((prev) => prev.filter((c) => c.id !== id));
-    if (activeId === id) {
-      setView("compose");
-      setActiveId(null);
+  async function deleteCast(id: string): Promise<void> {
+    setApiError(null);
+    try {
+      await deletePaste({ token: id });
+      setCasts((prev) => prev.filter((cast) => cast.id !== id));
+      if (activeId === id) {
+        setView("compose");
+        setActiveId(null);
+      }
+    } catch {
+      setApiError("Could not delete the cast. Please try again.");
     }
   }
-
   function copyCode(): void {
     if (!activeCast) return;
     navigator.clipboard?.writeText(activeCast.code).catch(() => { });
@@ -372,6 +368,10 @@ export default function IngotCast() {
             <Plus className="w-4 h-4 mr-1.5" /> New cast
           </Button>
         </header>
+
+        {apiError && (
+          <div role="alert" className="mb-4 rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-200">{apiError}</div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6">
           {/* main panel */}
