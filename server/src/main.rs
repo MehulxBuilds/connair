@@ -135,7 +135,7 @@ async fn index() -> &'static str {
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-    dotenvy::dotenv().expect("Failed to load .env file");
+    let _ = dotenvy::dotenv();
 
     let db = Connection::open("pastes.db").expect("Failed to open database");
     db.execute(
