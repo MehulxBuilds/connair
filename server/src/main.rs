@@ -1,5 +1,5 @@
 use actix_cors::Cors;
-use actix_web::http::header::{LOCATION, CONTENT_TYPE};
+use actix_web::http::header::{CONTENT_TYPE, LOCATION};
 use actix_web::{App, HttpResponse, HttpServer, Responder, web};
 use rand::distr::Alphanumeric;
 use rand::{RngExt, rng};
@@ -135,7 +135,7 @@ async fn index() -> &'static str {
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-     dotenvy::dotenv().expect("Failed to load .env file");
+    dotenvy::dotenv().expect("Failed to load .env file");
 
     let db = Connection::open("pastes.db").expect("Failed to open database");
     db.execute(
@@ -145,6 +145,16 @@ async fn main() -> std::io::Result<()> {
     .expect("Failed to create table");
 
     let client_url = env::var("CLIENT_URL").expect("CLIENT_URL environment variable must be set");
+    let port = env::var("PORT")
+        .unwrap_or_else(|_| "8080".to_string())
+        .parse::<u16>()
+        .expect("PORT must be a valid number");
+    let process = env::var("PROCESS").expect("PROCESS environment variable must be set");
+    let server_host = if process == "dev" {
+        "127.0.0.1"
+    } else {
+        "0.0.0.0"
+    };
 
     let app_state = web::Data::new(AppState { db: Mutex::new(db) });
 
@@ -164,7 +174,7 @@ async fn main() -> std::io::Result<()> {
             .route("/paste/{token}", web::get().to(get_paste))
             .route("/paste/{token}", web::delete().to(delete_paste))
     })
-    .bind("127.0.0.1:8080")?
+    .bind((server_host, port))?
     .run()
     .await?;
 
